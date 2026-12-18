@@ -1,0 +1,1188 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#07090f">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Theremin ottico</title>
+<style>
+  :root{
+    --bg:#07090f; --panel:rgba(13,16,26,.84); --line:rgba(255,255,255,.13);
+    --text:#eef1f7; --muted:#8e97ab; --pitch:#5ee7ff; --vol:#ffb84d; --danger:#ff6b6b;
+    --sat:env(safe-area-inset-top,0px); --sab:env(safe-area-inset-bottom,0px);
+    --sal:env(safe-area-inset-left,0px); --sar:env(safe-area-inset-right,0px);
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  [hidden]{display:none!important}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--text);
+    font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden;overscroll-behavior:none;
+    -webkit-user-select:none;user-select:none}
+  #video,#overlay{position:fixed;inset:0;width:100%;height:100%}
+  #video{object-fit:contain;background:#000}
+  #video.mirror{transform:scaleX(-1)}
+  #overlay{touch-action:none;z-index:1}
+
+  button{font:inherit;color:inherit;border:1px solid var(--line);background:rgba(255,255,255,.07);
+    border-radius:12px;padding:10px 14px;cursor:pointer;white-space:nowrap}
+  button:active{transform:scale(.97)}
+  button.primary{background:var(--pitch);color:#04121a;border-color:transparent;font-weight:650}
+  button.primary.on{background:var(--danger);color:#fff}
+  button:disabled{opacity:.5}
+
+  /* HUD */
+  #hud{position:fixed;top:0;left:0;right:0;z-index:5;pointer-events:none;display:flex;align-items:flex-start;gap:8px;
+    padding:calc(var(--sat) + 10px) calc(var(--sar) + 12px) 0 calc(var(--sal) + 12px)}
+  #chips,#status{flex:1;min-width:0}
+  #chips{display:flex;gap:6px;flex-wrap:wrap}
+  .chip{font-size:11px;font-weight:700;letter-spacing:.06em;padding:4px 9px;border-radius:999px;
+    background:var(--panel);border:1px solid var(--line);color:var(--muted)}
+  .chip.on.vol{background:var(--vol);color:#1d1404;border-color:transparent}
+  .chip.on.pit{background:var(--pitch);color:#04121a;border-color:transparent}
+  #readout{min-width:136px;text-align:center;background:var(--panel);border:1px solid var(--line);border-radius:16px;
+    padding:6px 14px 8px;-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
+  #noteName{font-size:26px;font-weight:750;line-height:1.1;font-variant-numeric:tabular-nums}
+  #readout.live #noteName{color:var(--pitch)}
+  #noteSub{font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums;min-height:16px}
+  #volTrack{height:4px;border-radius:2px;background:rgba(255,255,255,.12);margin-top:5px;overflow:hidden}
+  #volBar{height:100%;background:var(--vol);transform-origin:left;transform:scaleX(0)}
+  #status{text-align:right;font-size:11px;color:var(--muted);padding-top:4px}
+  #status.err{color:var(--danger)}
+
+  /* barre in basso */
+  .bar{position:fixed;left:0;right:0;bottom:0;z-index:6;pointer-events:none;
+    padding:28px calc(var(--sar) + 12px) calc(var(--sab) + 12px) calc(var(--sal) + 12px);
+    background:linear-gradient(rgba(7,9,15,0), rgba(7,9,15,.9) 45%)}
+  .bar button,.bar p{pointer-events:auto}
+  .bar p{margin:0 auto 10px;max-width:560px;font-size:13px;color:#d3d9e6;text-align:center}
+  .btns{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+  #toolbar .btns button{background:var(--panel);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
+  #toolbar .btns button.primary{background:var(--pitch)}
+  #toolbar .btns button.primary.on{background:var(--danger)}
+  #toolbar .btns{flex-wrap:nowrap}
+  #settingsBtn,#fsBtn{min-width:46px}
+  @media (max-width:440px){ .wide{display:none} }
+
+  /* pannello impostazioni */
+  #scrim{position:fixed;inset:0;z-index:9;background:rgba(0,0,0,.25)}
+  #sheet{position:fixed;left:0;right:0;bottom:0;z-index:10;max-height:78vh;max-height:78dvh;display:flex;flex-direction:column;
+    background:#0d111b;border-top:1px solid var(--line);border-radius:20px 20px 0 0;box-shadow:0 -20px 60px rgba(0,0,0,.55)}
+  @media (min-width:760px){#sheet{left:auto;right:16px;bottom:16px;width:390px;border:1px solid var(--line);border-radius:20px}}
+  .sheet-head{display:flex;align-items:center;justify-content:space-between;padding:14px 16px 6px}
+  .sheet-head h2{margin:0;font-size:17px}
+  .sheet-body{overflow:auto;padding:0 16px calc(var(--sab) + 22px);-webkit-overflow-scrolling:touch}
+  .sheet-body h3{font-size:11px;text-transform:uppercase;letter-spacing:.12em;color:var(--muted);margin:18px 0 6px}
+  .field{margin:12px 0}
+  .field>label{display:flex;justify-content:space-between;gap:10px;font-size:13.5px;margin-bottom:6px;color:#d7dce8}
+  .field output{color:var(--muted);font-variant-numeric:tabular-nums}
+  select{width:100%;font:inherit;color:var(--text);background:#151a27;border:1px solid var(--line);border-radius:10px;
+    padding:10px 34px 10px 12px;-webkit-appearance:none;appearance:none;
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%238e97ab' stroke-width='2'/%3E%3C/svg%3E");
+    background-repeat:no-repeat;background-position:right 12px center}
+  input[type=range]{width:100%;accent-color:var(--pitch);margin:4px 0}
+  .check{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 0;border-top:1px solid var(--line);font-size:14px}
+  .check small{display:block;color:var(--muted);font-size:12px}
+  .check input{width:22px;height:22px;flex:none;accent-color:var(--pitch)}
+  .seg{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+  .seg button{padding:9px 8px;white-space:normal;line-height:1.2}
+  .seg button[aria-pressed="true"]{background:var(--pitch);color:#04121a;border-color:transparent;font-weight:650}
+  .hint{font-size:12.5px;color:var(--muted);margin:6px 0 0}
+  .icon{padding:6px 11px;border-radius:10px}
+
+  /* schermata iniziale */
+  #start{position:fixed;inset:0;z-index:20;display:grid;place-items:center;padding:24px;overflow:auto;
+    background:radial-gradient(900px 520px at 50% -8%, rgba(94,231,255,.16), transparent 62%),var(--bg)}
+  .card{max-width:420px;width:100%}
+  .card svg{display:block;width:100%;height:auto;margin-bottom:8px}
+  .card h1{font-size:30px;margin:0 0 6px;letter-spacing:-.01em}
+  .card .lead{color:var(--muted);margin:0 0 16px}
+  .card ol{padding-left:20px;margin:0 0 22px;color:#d7dce8}
+  .card li{margin:6px 0}
+  button.big{width:100%;padding:15px;font-size:17px;border-radius:14px}
+  #startMsg{color:var(--muted);font-size:13.5px;min-height:20px;margin-top:12px}
+  #startMsg.err{color:var(--danger)}
+
+  #toast{position:fixed;left:50%;top:calc(var(--sat) + 100px);transform:translateX(-50%);z-index:15;pointer-events:none;
+    background:var(--panel);border:1px solid var(--line);padding:8px 14px;border-radius:999px;font-size:13px;
+    opacity:0;transition:opacity .25s;max-width:90vw;text-align:center}
+  #toast.show{opacity:1}
+</style>
+</head>
+<body>
+
+<video id="video" playsinline muted autoplay></video>
+<canvas id="overlay"></canvas>
+
+<header id="hud">
+  <div id="chips"><span class="chip vol" id="chipVol">VOL</span><span class="chip pit" id="chipPit">NOTA</span></div>
+  <div id="readout">
+    <div id="noteName">—</div>
+    <div id="noteSub">audio spento</div>
+    <div id="volTrack"><div id="volBar"></div></div>
+  </div>
+  <div id="status"></div>
+</header>
+
+<div id="toolbar" class="bar" hidden>
+  <div class="btns">
+    <button id="audioBtn" class="primary">▶ Start Audio</button>
+    <button id="calBtn">Calibra</button>
+    <button id="settingsBtn" aria-label="Impostazioni">⚙︎<span class="wide"> Impostazioni</span></button>
+    <button id="fsBtn" aria-label="Schermo intero" hidden>⛶</button>
+  </div>
+</div>
+
+<div id="calBar" class="bar" hidden>
+  <p>Trascina i 4 angoli sugli angoli del tuo disegno (va bene anche se lo vedi in prospettiva). Trascina dentro l'area per spostarla tutta.</p>
+  <div class="btns">
+    <button id="calFinger">☝︎ Con il dito</button>
+    <button id="calRotate">Ruota 90°</button>
+    <button id="calMirror">Specchia ↔</button>
+    <button id="calReset">Reimposta</button>
+    <button id="calDone" class="primary">Fatto</button>
+  </div>
+</div>
+
+<div id="fingerBar" class="bar" hidden>
+  <p id="fingerText"></p>
+  <div class="btns"><button id="fingerCancel">Annulla</button></div>
+</div>
+
+<div id="scrim" hidden></div>
+<section id="sheet" hidden aria-label="Impostazioni">
+  <div class="sheet-head"><h2>Impostazioni</h2><button id="sheetClose" class="icon" aria-label="Chiudi">✕</button></div>
+  <div class="sheet-body">
+    <h3>Come si suona</h3>
+    <div class="seg" id="modeSeg">
+      <button data-v="two">Due indici<br><small>sx volume · dx nota</small></button>
+      <button data-v="one">Un indice<br><small>X nota · Y volume</small></button>
+    </div>
+    <p class="hint" id="modeHint"></p>
+
+    <h3>Note</h3>
+    <div class="field"><label for="scale">Scala</label><select id="scale"></select></div>
+    <div class="field" id="snapField"><label for="snap">Aggancio alle note <output id="snapOut"></output></label>
+      <input type="range" id="snap" min="0" max="0.95" step="0.05">
+      <p class="hint">0% = theremin puro. Alzandolo il suono resta continuo ma viene attirato verso la nota più vicina.</p></div>
+    <div class="field"><label for="baseMidi">Nota più grave (a sinistra)</label><select id="baseMidi"></select></div>
+    <div class="field"><label for="octaves">Estensione</label>
+      <select id="octaves"><option value="1">1 ottava</option><option value="2">2 ottave</option><option value="3">3 ottave</option></select></div>
+    <p class="hint" id="noteCount"></p>
+
+    <h3>Suono</h3>
+    <div class="field"><label for="wave">Timbro</label><select id="wave"></select></div>
+    <div class="field"><label for="glide">Portamento <output id="glideOut"></output></label><input type="range" id="glide" min="0" max="400" step="10"></div>
+    <div class="field"><label for="vibrato">Vibrato <output id="vibratoOut"></output></label><input type="range" id="vibrato" min="0" max="60" step="1"></div>
+    <div class="field"><label for="master">Volume generale <output id="masterOut"></output></label><input type="range" id="master" min="0" max="1" step="0.01"></div>
+
+    <h3>Fotocamera e tracciamento</h3>
+    <div class="field"><label for="facing">Fotocamera</label>
+      <select id="facing"><option value="environment">Posteriore</option><option value="user">Frontale (selfie)</option></select></div>
+    <div class="field"><label for="fit">Inquadratura</label>
+      <select id="fit"><option value="contain">Mostra tutta l'immagine</option><option value="cover">Riempi lo schermo</option></select></div>
+    <div class="field"><label for="smoothing">Stabilizzazione cursori <output id="smoothingOut"></output></label><input type="range" id="smoothing" min="0" max="1" step="0.05"></div>
+    <label class="check" id="swapRow"><span>Scambia le mani<small>La mano a destra dello schermo regola il volume</small></span><input type="checkbox" id="swap"></label>
+    <label class="check"><span>Silenzio fuori dall'area<small>Il suono si ferma quando il dito della nota esce dalla griglia</small></span><input type="checkbox" id="muteOutside"></label>
+    <label class="check"><span>Mostra lo scheletro delle mani</span><input type="checkbox" id="skeleton"></label>
+
+    <h3>Griglia</h3>
+    <div class="field"><label for="gridOpacity">Opacità dell'area <output id="gridOpacityOut"></output></label><input type="range" id="gridOpacity" min="0" max="1" step="0.05"></div>
+    <div class="field"><label for="noteNames">Nomi delle note</label>
+      <select id="noteNames"><option value="it">Do Re Mi</option><option value="en">C D E</option></select></div>
+    <p class="hint">Consiglio: con un disegno su carta usa la fotocamera posteriore e tieni il telefono fermo su un supporto. La calibrazione viene salvata in questo browser.</p>
+  </div>
+</section>
+
+<div id="start">
+  <div class="card">
+    <svg viewBox="0 0 400 90" aria-hidden="true">
+      <defs><linearGradient id="g" x1="0" x2="1"><stop offset="0" stop-color="#ffb84d"/><stop offset="1" stop-color="#5ee7ff"/></linearGradient></defs>
+      <path d="M0 45 C 25 5, 45 5, 70 45 S 110 85, 135 45 S 165 10, 185 45 S 210 75, 228 45 S 248 20, 262 45 S 280 65, 292 45 S 306 28, 316 45 S 330 58, 338 45 S 350 34, 357 45 S 368 53, 373 45 S 383 39, 387 45 S 395 49, 400 45"
+        fill="none" stroke="url(#g)" stroke-width="3" stroke-linecap="round"/>
+    </svg>
+    <h1>Theremin ottico</h1>
+    <p class="lead">Suona con le punte degli indici davanti alla fotocamera.</p>
+    <ol>
+      <li>Avvia la fotocamera e inquadra il tuo disegno.</li>
+      <li>Premi <b>Calibra</b> e porta i 4 angoli della griglia sugli angoli del disegno.</li>
+      <li>Premi <b>Start Audio</b> e suona: un indice per la nota, l'altro per il volume.</li>
+    </ol>
+    <button id="startBtn" class="primary big">Avvia fotocamera</button>
+    <p id="startMsg"></p>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<noscript><p style="position:fixed;inset:0;display:grid;place-items:center;background:#07090f;z-index:99">Serve JavaScript attivo.</p></noscript>
+
+<script type="module">
+/* =====================================================================
+   Theremin ottico — MediaPipe Hand Landmarker + Web Audio API
+   ===================================================================== */
+
+// Versione di MediaPipe (tasks-vision) caricata dal CDN: cambiala qui se serve.
+const MP_VERSION = '0.10.35';
+const MP_BASE = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VERSION}`;
+const MODEL_URL = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
+
+const $ = (id) => document.getElementById(id);
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const video = $('video');
+const canvas = $('overlay');
+const ctx = canvas.getContext('2d');
+
+/* ---------- Costanti musicali ---------- */
+const NAMES = {
+  it: ['Do','Do♯','Re','Re♯','Mi','Fa','Fa♯','Sol','Sol♯','La','La♯','Si'],
+  en: ['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B'],
+};
+const BLACK = new Set([1, 3, 6, 8, 10]);
+const SCALES = {
+  continuo:  { label: 'Theremin continuo (senza scatti)', steps: null },
+  cromatica: { label: 'Cromatica', steps: [0,1,2,3,4,5,6,7,8,9,10,11] },
+  maggiore:  { label: 'Maggiore', steps: [0,2,4,5,7,9,11] },
+  minore:    { label: 'Minore naturale', steps: [0,2,3,5,7,8,10] },
+  armonica:  { label: 'Minore armonica', steps: [0,2,3,5,7,8,11] },
+  pentaMaj:  { label: 'Pentatonica maggiore', steps: [0,2,4,7,9] },
+  pentaMin:  { label: 'Pentatonica minore', steps: [0,3,5,7,10] },
+  blues:     { label: 'Blues', steps: [0,3,5,6,7,10] },
+};
+const WAVES = { theremin: 'Theremin (morbida)', sine: 'Sinusoide pura', triangle: 'Triangolare', soft: 'Quadra smussata' };
+const MODE_HINT = {
+  two: "Indice sinistro = volume (in basso silenzio, in alto massimo). Indice destro = nota (a sinistra grave, a destra acuto). Servono entrambe le mani per suonare.",
+  one: "Un solo indice: spostandolo in orizzontale cambi nota, in verticale il volume (in basso silenzio, in alto massimo).",
+};
+const HAND_CONNECTIONS = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],
+  [9,13],[13,14],[14,15],[15,16],[13,17],[0,17],[17,18],[18,19],[19,20]];
+const CORNER_TAGS = ['grave · vol max', 'acuto · vol max', 'acuto · vol 0', 'grave · vol 0'];
+const HOLD_MS = 250;      // quanto a lungo "tengo" un dito perso prima di considerarlo sparito
+const MARGIN = 0.04;      // tolleranza ai bordi dell'area (in frazione della griglia)
+const DWELL_MS = 1200;    // tempo di dito fermo per la calibrazione col dito
+const COL_PITCH = '#5ee7ff', COL_VOL = '#ffb84d';
+
+/* ---------- Impostazioni (salvate in localStorage) ---------- */
+const DEFAULTS = {
+  mode: 'two', scale: 'pentaMaj', baseMidi: 60, octaves: 2, snap: 0,
+  wave: 'theremin', glide: 40, vibrato: 0, master: 0.7,
+  facing: 'environment', fit: 'contain', smoothing: 0.5,
+  swap: false, muteOutside: true, skeleton: false,
+  gridOpacity: 0.35, noteNames: 'it',
+  corners: null,   // 4 angoli [x,y] in coordinate normalizzate dell'immagine come appare a schermo: [alto-sx, alto-dx, basso-dx, basso-sx]
+};
+const STORE_KEY = 'theremin-ottico-v1';
+const S = loadSettings();
+
+function loadSettings() {
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem(STORE_KEY) || '{}') || {}; } catch (e) { saved = {}; }
+  const s = { ...DEFAULTS };
+  for (const k of Object.keys(DEFAULTS)) {
+    if (k !== 'corners' && k in saved && typeof saved[k] === typeof DEFAULTS[k]) s[k] = saved[k];
+  }
+  const okCorners = Array.isArray(saved.corners) && saved.corners.length === 4 &&
+    saved.corners.every(p => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite));
+  s.corners = okCorners ? saved.corners : null;
+  if (!['two', 'one'].includes(s.mode)) s.mode = DEFAULTS.mode;
+  if (!SCALES[s.scale]) s.scale = DEFAULTS.scale;
+  if (!WAVES[s.wave]) s.wave = DEFAULTS.wave;
+  if (!['environment', 'user'].includes(s.facing)) s.facing = DEFAULTS.facing;
+  if (!['contain', 'cover'].includes(s.fit)) s.fit = DEFAULTS.fit;
+  if (!NAMES[s.noteNames]) s.noteNames = DEFAULTS.noteNames;
+  s.octaves = clamp(Math.round(s.octaves), 1, 3);
+  s.baseMidi = clamp(Math.round(s.baseMidi), 36, 72);
+  return s;
+}
+let saveTimer = 0;
+function save() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => { try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); } catch (e) {} }, 250);
+}
+
+/* ---------- Scale e intonazione ---------- */
+let NOTES = [];   // offset in semitoni dalla nota base, uno per casella della griglia
+function rebuildNotes() {
+  const steps = SCALES[S.scale].steps || SCALES.cromatica.steps;
+  NOTES = [];
+  for (let o = 0; o < S.octaves; o++) for (const st of steps) NOTES.push(o * 12 + st);
+  NOTES.push(S.octaves * 12);
+}
+const isContinuous = () => S.scale === 'continuo';
+const midiToFreq = (m) => 440 * Math.pow(2, (m - 69) / 12);
+function noteName(midi, withOctave = true) {
+  const pc = ((midi % 12) + 12) % 12;
+  return NAMES[S.noteNames][pc] + (withOctave ? (Math.floor(midi / 12) - 1) : '');
+}
+// u (0 = sinistra, 1 = destra) -> semitoni dalla nota base
+function pitchFromU(u) {
+  u = clamp(u, 0, 1);
+  const n = NOTES.length;
+  const cell = Math.min(n - 1, Math.floor(u * n));
+  if (!isContinuous()) return { semi: NOTES[cell], cell };
+  // continuo: ogni casella è un semitono, intonato esattamente al centro della casella
+  let semi = u * n - 0.5;
+  if (S.snap > 0) { const r = Math.round(semi); semi = r + (semi - r) * (1 - S.snap); }
+  return { semi, cell };
+}
+function volCurve(v) {   // posizione verticale -> guadagno (con zona morta in basso)
+  const d = 0.03;
+  if (v <= d) return 0;
+  const x = (v - d) / (1 - d);
+  return x * x;
+}
+
+/* ---------- Omografia: quadrato unitario <-> quadrilatero calibrato ---------- */
+let Hm = null, Hinv = null;
+function squareToQuad(q) {
+  const [x0, y0] = q[0], [x1, y1] = q[1], [x2, y2] = q[2], [x3, y3] = q[3];
+  const dx1 = x1 - x2, dx2 = x3 - x2, dx3 = x0 - x1 + x2 - x3;
+  const dy1 = y1 - y2, dy2 = y3 - y2, dy3 = y0 - y1 + y2 - y3;
+  let g = 0, h = 0;
+  const den = dx1 * dy2 - dx2 * dy1;
+  if (Math.abs(den) > 1e-12) { g = (dx3 * dy2 - dx2 * dy3) / den; h = (dx1 * dy3 - dx3 * dy1) / den; }
+  return [x1 - x0 + g * x1, x3 - x0 + h * x3, x0,
+          y1 - y0 + g * y1, y3 - y0 + h * y3, y0,
+          g, h, 1];
+}
+function invert3(m) {
+  const [a, b, c, d, e, f, g, h, i] = m;
+  const A = e * i - f * h, B = -(d * i - f * g), C = d * h - e * g;
+  const det = a * A + b * B + c * C;
+  if (Math.abs(det) < 1e-12) return null;
+  const D = -(b * i - c * h), E = a * i - c * g, F = -(a * h - b * g);
+  const G = b * f - c * e, H = -(a * f - c * d), I = a * e - b * d;
+  return [A / det, D / det, G / det, B / det, E / det, H / det, C / det, F / det, I / det];
+}
+function applyH(m, x, y) {
+  const w = m[6] * x + m[7] * y + m[8];
+  return [(m[0] * x + m[1] * y + m[2]) / w, (m[3] * x + m[4] * y + m[5]) / w];
+}
+function updateHomography() {
+  if (!S.corners) { Hm = Hinv = null; return; }
+  Hm = squareToQuad(S.corners);
+  Hinv = invert3(Hm);
+}
+const toUV = (x, y) => (Hinv ? applyH(Hinv, x, y) : [NaN, NaN]);
+const insideUV = (u, v, m = 0) => u >= -m && u <= 1 + m && v >= -m && v <= 1 + m;
+
+/* ---------- Geometria schermo / video ---------- */
+let viewW = 0, viewH = 0, dpr = 1, L = null, mirrored = false;
+function resize() {
+  dpr = Math.min(window.devicePixelRatio || 1, 2);
+  viewW = canvas.clientWidth || window.innerWidth;
+  viewH = canvas.clientHeight || window.innerHeight;
+  canvas.width = Math.round(viewW * dpr);
+  canvas.height = Math.round(viewH * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+window.addEventListener('resize', resize);
+resize();
+function layout() {   // rettangolo in cui il video è disegnato a schermo (come object-fit)
+  const vw = video.videoWidth, vh = video.videoHeight;
+  if (!vw || !vh || !viewW) return null;
+  const s = S.fit === 'cover' ? Math.max(viewW / vw, viewH / vh) : Math.min(viewW / vw, viewH / vh);
+  const dw = vw * s, dh = vh * s;
+  return { ox: (viewW - dw) / 2, oy: (viewH - dh) / 2, dw, dh, vw, vh };
+}
+const toScreen = (x, y) => [L.ox + x * L.dw, L.oy + y * L.dh];
+const fromScreen = (sx, sy) => [(sx - L.ox) / L.dw, (sy - L.oy) / L.dh];
+const distN = (a, b) => Math.hypot((a.x - b.x) * L.vw, (a.y - b.y) * L.vh) / Math.max(L.vw, L.vh);
+const P = (u, v) => { const [x, y] = applyH(Hm, u, v); return toScreen(x, y); };   // punto della griglia -> schermo
+
+function applyVideoStyle() {
+  video.style.objectFit = S.fit;
+  video.classList.toggle('mirror', mirrored);
+}
+function resetCorners() {
+  L = layout();
+  if (!L) return;
+  const vx0 = Math.max(0, L.ox), vx1 = Math.min(viewW, L.ox + L.dw);
+  const vy0 = Math.max(0, L.oy), vy1 = Math.min(viewH, L.oy + L.dh);
+  const w = vx1 - vx0, h = vy1 - vy0;
+  const x0 = vx0 + w * 0.1, x1 = vx1 - w * 0.1;
+  let y0 = Math.max(vy0 + h * 0.15, 120), y1 = Math.min(vy1 - h * 0.1, viewH - 150);
+  if (y1 - y0 < 80) { y0 = vy0 + h * 0.2; y1 = vy1 - h * 0.2; }
+  S.corners = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(([x, y]) => fromScreen(x, y));
+  updateHomography();
+  save();
+}
+function orderQuad(pts) {   // ordina 4 punti: alto-sx, alto-dx, basso-dx, basso-sx (come si vedono a schermo)
+  const cx = pts.reduce((s, p) => s + p[0], 0) / 4, cy = pts.reduce((s, p) => s + p[1], 0) / 4;
+  const s = pts.slice().sort((a, b) => Math.atan2(a[1] - cy, a[0] - cx) - Math.atan2(b[1] - cy, b[0] - cx));
+  let k = 0, best = Infinity;
+  s.forEach((p, i) => { if (p[0] + p[1] < best) { best = p[0] + p[1]; k = i; } });
+  return s.slice(k).concat(s.slice(0, k));
+}
+
+/* ---------- Filtro One Euro (cursori stabili ma reattivi) ---------- */
+class LowPass {
+  constructor() { this.y = null; }
+  reset() { this.y = null; }
+  filter(x, a) { this.y = this.y === null ? x : a * x + (1 - a) * this.y; return this.y; }
+}
+const alphaFor = (cutoff, dt) => 1 / (1 + 1 / (2 * Math.PI * cutoff * dt));
+class OneEuro {
+  constructor() { this.x = new LowPass(); this.dx = new LowPass(); this.t = null; }
+  reset() { this.x.reset(); this.dx.reset(); this.t = null; }
+  filter(v, tMs, minCutoff, beta) {
+    if (this.t === null) { this.t = tMs; this.dx.filter(0, 1); return this.x.filter(v, 1); }
+    const dt = Math.max(0.001, (tMs - this.t) / 1000);
+    this.t = tMs;
+    const d = this.dx.filter((v - this.x.y) / dt, alphaFor(1.0, dt));
+    return this.x.filter(v, alphaFor(minCutoff + beta * Math.abs(d), dt));
+  }
+}
+
+/* ---------- Dita: ruoli (volume / nota / dito singolo) ---------- */
+const mkRole = () => ({ pos: null, seen: 0, fx: new OneEuro(), fy: new OneEuro() });
+const roles = { vol: mkRole(), pit: mkRole(), one: mkRole() };
+function resetRoles() { for (const r of Object.values(roles)) { r.pos = null; r.fx.reset(); r.fy.reset(); } }
+function feed(r, p, now) {
+  const minCutoff = 6 * Math.pow(0.08, S.smoothing);   // 6 Hz (poco filtro) -> 0.5 Hz (molto filtro)
+  r.pos = { x: r.fx.filter(p.x, now, minCutoff, 4), y: r.fy.filter(p.y, now, minCutoff, 4) };
+  r.seen = now;
+}
+function expireRoles(now) {
+  for (const r of Object.values(roles)) {
+    if (r.pos && now - r.seen > HOLD_MS) { r.pos = null; r.fx.reset(); r.fy.reset(); }
+  }
+}
+
+let hands = [], handsTime = 0;
+function onResult(res, now) {
+  hands = (res.landmarks || []).map(lm => ({ x: mirrored ? 1 - lm[8].x : lm[8].x, y: lm[8].y, lm }));
+  handsTime = now;
+  if (fcal) { fingerCalStep(now); return; }
+  if (S.mode === 'one') assignOne(now); else assignTwo(now);
+}
+function assignTwo(now) {
+  if (!hands.length) return;
+  const leftRole = S.swap ? 'pit' : 'vol', rightRole = S.swap ? 'vol' : 'pit';
+  if (hands.length >= 2) {   // due mani: quella più a sinistra a schermo e quella più a destra
+    const [a, b] = hands[0].x <= hands[1].x ? [hands[0], hands[1]] : [hands[1], hands[0]];
+    feed(roles[leftRole], a, now);
+    feed(roles[rightRole], b, now);
+    return;
+  }
+  const p = hands[0], rv = roles.vol.pos, rp = roles.pit.pos;
+  let k;
+  if (rv && rp) k = distN(p, rv) <= distN(p, rp) ? 'vol' : 'pit';           // continuità: la più vicina
+  else if (rv || rp) {
+    const c = rv ? 'vol' : 'pit';
+    k = distN(p, roles[c].pos) < 0.18 ? c : (c === 'vol' ? 'pit' : 'vol');
+  } else {                                                                   // nessuna storia: decide il lato
+    const [u] = toUV(p.x, p.y);
+    k = (Number.isFinite(u) ? u < 0.5 : p.x < 0.5) ? leftRole : rightRole;
+  }
+  feed(roles[k], p, now);
+}
+function assignOne(now) {
+  if (!hands.length) return;
+  let best = null, bestScore = Infinity;
+  for (const h of hands) {
+    const [u, v] = toUV(h.x, h.y);
+    let score = insideUV(u, v, MARGIN) ? 0 : 1;          // preferisci il dito dentro l'area
+    if (roles.one.pos) score += distN(h, roles.one.pos);  // e quello già tracciato
+    if (score < bestScore) { bestScore = score; best = h; }
+  }
+  feed(roles.one, best, now);
+}
+
+/* ---------- Dal dito al suono ---------- */
+function computeControl() {
+  const c = { gate: false, vol: 0, u: null, v: null, inside: false, cell: -1, midi: null, freq: null };
+  if (fcal || !Hinv) return c;
+  if (S.mode === 'one') {
+    const r = roles.one.pos;
+    if (r) {
+      const [u, v] = toUV(r.x, r.y);
+      if (Number.isFinite(u) && Number.isFinite(v)) {
+        c.u = u; c.v = v;
+        c.inside = insideUV(u, v, MARGIN);
+        c.vol = clamp(1 - v, 0, 1);
+      }
+    }
+    c.gate = c.u !== null && (c.inside || !S.muteOutside);
+  } else {
+    const rp = roles.pit.pos, rv = roles.vol.pos;
+    if (rp) {
+      const [u, v] = toUV(rp.x, rp.y);
+      if (Number.isFinite(u) && Number.isFinite(v)) { c.u = u; c.inside = insideUV(u, v, MARGIN); }
+    }
+    if (rv) {
+      const v = toUV(rv.x, rv.y)[1];
+      if (Number.isFinite(v)) { c.v = v; c.vol = clamp(1 - v, 0, 1); }
+    }
+    c.gate = c.u !== null && c.v !== null && (c.inside || !S.muteOutside);
+  }
+  if (c.u !== null) {
+    const p = pitchFromU(c.u);
+    c.cell = p.cell;
+    c.midi = S.baseMidi + p.semi;
+    c.freq = midiToFreq(c.midi);
+  }
+  return c;
+}
+
+/* ---------- Audio (Web Audio API) ---------- */
+const A = { ctx: null, osc: null, lfo: null, lfoGain: null, voice: null, master: null, waves: {},
+            on: false, lastF: 0, lastG: 0, prevGate: false, offAt: 0 };
+function initAudio() {
+  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}   // iOS: suona anche col silenzioso
+  const AC = window.AudioContext || window.webkitAudioContext;
+  const ac = new AC({ latencyHint: 'interactive' });
+  A.ctx = ac;
+  A.osc = ac.createOscillator();
+  A.osc.frequency.value = midiToFreq(S.baseMidi);
+  A.lfo = ac.createOscillator();
+  A.lfo.frequency.value = 5.6;
+  A.lfoGain = ac.createGain();
+  A.lfoGain.gain.value = S.vibrato;
+  A.voice = ac.createGain();
+  A.voice.gain.value = 0;
+  const filter = ac.createBiquadFilter();
+  filter.type = 'lowpass'; filter.frequency.value = 5000; filter.Q.value = 0.4;
+  A.master = ac.createGain();
+  A.master.gain.value = S.master;
+  const comp = ac.createDynamicsCompressor();
+  comp.threshold.value = -10; comp.knee.value = 8; comp.ratio.value = 8; comp.attack.value = 0.003; comp.release.value = 0.15;
+  A.lfo.connect(A.lfoGain); A.lfoGain.connect(A.osc.detune);
+  A.osc.connect(A.voice); A.voice.connect(filter); filter.connect(A.master); A.master.connect(comp); comp.connect(ac.destination);
+  applyWave();
+  A.osc.start(); A.lfo.start();
+  ac.onstatechange = () => { if (A.on && ac.state !== 'running' && document.visibilityState === 'visible') checkAudioAlive(); };
+}
+function periodicWave(kind) {
+  if (A.waves[kind]) return A.waves[kind];
+  const N = 24, re = new Float32Array(N), im = new Float32Array(N);
+  if (kind === 'theremin') [0, 1, 0.2, 0.3, 0.07, 0.11, 0.03, 0.045, 0.015, 0.02].forEach((v, i) => { im[i] = v; });
+  else for (let k = 1; k < N; k += 2) im[k] = 1 / Math.pow(k, 1.7);
+  return (A.waves[kind] = A.ctx.createPeriodicWave(re, im));
+}
+function applyWave() {
+  if (!A.ctx) return;
+  if (S.wave === 'sine' || S.wave === 'triangle') A.osc.type = S.wave;
+  else A.osc.setPeriodicWave(periodicWave(S.wave));
+}
+function setParam(param, value, tau = 0.03) { if (A.ctx) param.setTargetAtTime(value, A.ctx.currentTime, tau); }
+function toggleAudio() {
+  if (!A.ctx) initAudio();
+  if (!A.on) {
+    A.ctx.resume().catch(() => {});
+    try {   // sblocco per Safari iOS: un campione di silenzio suonato dentro il gesto
+      const b = A.ctx.createBuffer(1, 1, A.ctx.sampleRate), s = A.ctx.createBufferSource();
+      s.buffer = b; s.connect(A.ctx.destination); s.start(0);
+    } catch (e) {}
+    A.on = true; A.prevGate = false; A.lastG = 0;
+  } else {
+    A.on = false;
+    const t = A.ctx.currentTime;
+    A.voice.gain.cancelScheduledValues(t);
+    A.voice.gain.setTargetAtTime(0, t, 0.03);
+    A.lastG = 0;
+    setTimeout(() => { if (!A.on && A.ctx.state === 'running') A.ctx.suspend(); }, 300);
+  }
+  syncAudioBtn();
+}
+function checkAudioAlive() {
+  A.ctx.resume().catch(() => {});
+  setTimeout(() => {
+    if (A.on && A.ctx.state !== 'running') { A.on = false; syncAudioBtn(); toast('Audio sospeso dal sistema: premi di nuovo Start Audio'); }
+  }, 400);
+}
+function syncAudioBtn() {
+  const b = $('audioBtn');
+  b.textContent = A.on ? '■ Stop Audio' : '▶ Start Audio';
+  b.classList.toggle('on', A.on);
+}
+function updateAudio(c, now) {
+  if (!A.on || !A.ctx) return;
+  const t = A.ctx.currentTime;
+  const g = c.gate ? volCurve(c.vol) : 0;
+  if (c.freq) {
+    const f = A.osc.frequency;
+    if (c.gate && !A.prevGate && now - A.offAt > 150) {          // nota che parte dal silenzio: niente glissando
+      f.cancelScheduledValues(t); f.setValueAtTime(c.freq, t); A.lastF = c.freq;
+    } else if (Math.abs(c.freq - A.lastF) > 0.05) {
+      f.setTargetAtTime(c.freq, t, Math.max(0.004, S.glide / 3000)); A.lastF = c.freq;
+    }
+  }
+  if (Math.abs(g - A.lastG) > 0.001) {
+    A.voice.gain.setTargetAtTime(g, t, g > A.lastG ? 0.012 : 0.045);
+    A.lastG = g;
+  }
+  if (A.prevGate && !c.gate) A.offAt = now;
+  A.prevGate = c.gate;
+}
+function tick() {   // conferma durante la calibrazione col dito
+  try { if (navigator.vibrate) navigator.vibrate(40); } catch (e) {}
+  if (!A.on || !A.ctx) return;
+  const t = A.ctx.currentTime, o = A.ctx.createOscillator(), g = A.ctx.createGain();
+  o.frequency.value = 1320;
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(0.25, t + 0.01);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + 0.12);
+  o.connect(g); g.connect(A.master); o.start(t); o.stop(t + 0.15);
+}
+
+/* ---------- MediaPipe ---------- */
+let vision = null, fileset = null, landmarker = null, delegate = '', modelState = 'idle', switching = false;
+async function createLandmarker(d) {
+  const lm = await vision.HandLandmarker.createFromOptions(fileset, {
+    baseOptions: { modelAssetPath: MODEL_URL, delegate: d },
+    runningMode: 'VIDEO',
+    numHands: 2,
+    minHandDetectionConfidence: 0.5,
+    minHandPresenceConfidence: 0.5,
+    minTrackingConfidence: 0.5,
+  });
+  delegate = d;
+  return lm;
+}
+async function loadModel() {
+  modelState = 'loading'; refreshStatus();
+  try {
+    vision = await import(`${MP_BASE}/vision_bundle.mjs`);
+    fileset = await vision.FilesetResolver.forVisionTasks(`${MP_BASE}/wasm`);
+    try { landmarker = await createLandmarker('GPU'); }
+    catch (e) { console.warn('GPU non disponibile, passo alla CPU', e); landmarker = await createLandmarker('CPU'); }
+    modelState = 'ready';
+  } catch (e) {
+    console.error(e);
+    modelState = 'error';
+  }
+  refreshStatus();
+}
+async function fallbackToCPU() {
+  if (switching || delegate === 'CPU') return;
+  switching = true;
+  const old = landmarker; landmarker = null;
+  try { if (old && old.close) old.close(); } catch (e) {}
+  try { landmarker = await createLandmarker('CPU'); } catch (e) { console.error(e); modelState = 'error'; }
+  switching = false;
+  refreshStatus();
+}
+
+/* ---------- Fotocamera ---------- */
+let stream = null, camOn = false;
+const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+  (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
+async function startCamera() {
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  stream = await navigator.mediaDevices.getUserMedia({
+    audio: false,
+    video: { facingMode: { ideal: S.facing }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } },
+  });
+  video.srcObject = stream;
+  try { await video.play(); } catch (e) {}
+  const track = stream.getVideoTracks()[0];
+  const st = track && track.getSettings ? track.getSettings() : {};
+  mirrored = (st.facingMode || (isMobile ? S.facing : 'user')) === 'user';   // selfie: immagine a specchio
+  applyVideoStyle();
+  if (!video.videoWidth) {
+    await new Promise(res => { video.addEventListener('loadedmetadata', res, { once: true }); setTimeout(res, 3000); });
+  }
+  camOn = true;
+  L = layout();
+  if (!S.corners) resetCorners();
+  resetRoles();
+}
+function cameraErrorText(e) {
+  const n = e && e.name;
+  if (n === 'NotAllowedError' || n === 'SecurityError') return "Permesso negato: consenti l'uso della fotocamera nelle impostazioni del browser e riprova.";
+  if (n === 'NotFoundError' || n === 'OverconstrainedError') return 'Nessuna fotocamera trovata.';
+  if (n === 'NotReadableError') return "La fotocamera è occupata da un'altra app: chiudila e riprova.";
+  return 'Impossibile avviare la fotocamera: ' + ((e && e.message) || e);
+}
+let wakeLock = null;
+async function keepAwake() {
+  try { if ('wakeLock' in navigator && document.visibilityState === 'visible') wakeLock = await navigator.wakeLock.request('screen'); } catch (e) {}
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible') return;
+  if (camOn) { keepAwake(); video.play().catch(() => {}); }
+  if (A.on && A.ctx && A.ctx.state !== 'running') checkAudioAlive();
+});
+
+/* ---------- Calibrazione: trascinamento ---------- */
+let calibrating = false, drag = null;
+function setCalibrating(on) {
+  calibrating = on;
+  drag = null;
+  $('calBar').hidden = !on;
+  $('toolbar').hidden = on || !!fcal || !camOn;
+  $('calBtn').classList.toggle('on', on);
+  if (!on) save();
+}
+function pointerPos(e) { const r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
+canvas.addEventListener('pointerdown', (e) => {
+  if (!calibrating || !L || !S.corners) return;
+  const [px, py] = pointerPos(e);
+  const pts = S.corners.map(([x, y]) => toScreen(x, y));
+  let bi = -1, bd = 46;
+  pts.forEach((p, i) => { const d = Math.hypot(p[0] - px, p[1] - py); if (d < bd) { bd = d; bi = i; } });
+  if (bi >= 0) drag = { type: 'corner', i: bi, px, py, start: pts[bi] };
+  else {
+    const [x, y] = fromScreen(px, py), [u, v] = toUV(x, y);
+    if (insideUV(u, v, 0.05)) drag = { type: 'move', px, py, start: S.corners.map(p => p.slice()) };
+  }
+  if (drag) { drag.id = e.pointerId; canvas.setPointerCapture(e.pointerId); e.preventDefault(); }
+});
+canvas.addEventListener('pointermove', (e) => {
+  if (!drag || e.pointerId !== drag.id || !L) return;
+  const [px, py] = pointerPos(e);
+  const dx = px - drag.px, dy = py - drag.py;
+  if (drag.type === 'corner') {   // spostamento relativo: il dito non copre l'angolo
+    const [x, y] = fromScreen(drag.start[0] + dx, drag.start[1] + dy);
+    S.corners[drag.i] = [clamp(x, -0.25, 1.25), clamp(y, -0.25, 1.25)];
+  } else {
+    const ddx = dx / L.dw, ddy = dy / L.dh;
+    S.corners = drag.start.map(([x, y]) => [x + ddx, y + ddy]);
+  }
+  updateHomography();
+});
+const endDrag = (e) => { if (drag && e.pointerId === drag.id) { drag = null; save(); } };
+canvas.addEventListener('pointerup', endDrag);
+canvas.addEventListener('pointercancel', endDrag);
+
+/* ---------- Calibrazione: col dito sul disegno ---------- */
+let fcal = null;
+const FC_WHERE = ['in alto a sinistra', 'in alto a destra', 'in basso a destra', 'in basso a sinistra'];
+function startFingerCal() {
+  fcal = { pts: [], anchor: null, t0: 0, acc: [], cool: 0, cur: null };
+  setCalibrating(false);
+  $('toolbar').hidden = true;
+  $('fingerBar').hidden = false;
+  updateFingerText();
+}
+function updateFingerText() {
+  $('fingerText').innerHTML = `Angolo <b>${fcal.pts.length + 1} di 4</b>: appoggia la punta dell'indice sull'angolo <b>${FC_WHERE[fcal.pts.length]}</b> del disegno (come lo vedi sullo schermo) e tienila ferma un secondo.`;
+}
+function endFingerCal(completed) {
+  if (completed) {
+    S.corners = orderQuad(fcal.pts.map(p => [p.x, p.y]));
+    updateHomography(); save();
+  }
+  fcal = null;
+  $('fingerBar').hidden = true;
+  resetRoles();
+  if (completed) { setCalibrating(false); toast('Calibrazione salvata'); }
+  else setCalibrating(true);
+}
+function fingerCalStep(now) {
+  if (!hands.length) { fcal.cur = null; fcal.anchor = null; return; }
+  let p = hands[0];
+  if (hands.length > 1 && fcal.anchor) p = distN(hands[0], fcal.anchor) <= distN(hands[1], fcal.anchor) ? hands[0] : hands[1];
+  fcal.cur = p;
+  const last = fcal.pts[fcal.pts.length - 1];
+  if (now < fcal.cool || (last && distN(p, last) < 0.06)) { fcal.anchor = null; return; }   // spostati dal punto appena preso
+  if (!fcal.anchor || distN(p, fcal.anchor) > 0.02) { fcal.anchor = { x: p.x, y: p.y }; fcal.t0 = now; fcal.acc = []; }
+  fcal.acc.push({ x: p.x, y: p.y });
+  if (now - fcal.t0 >= DWELL_MS) {
+    const n = fcal.acc.length;
+    fcal.pts.push(fcal.acc.reduce((s, q) => ({ x: s.x + q.x / n, y: s.y + q.y / n }), { x: 0, y: 0 }));
+    fcal.anchor = null; fcal.cool = now + 500;
+    tick();
+    if (fcal.pts.length === 4) endFingerCal(true); else updateFingerText();
+  }
+}
+
+/* ---------- Disegno ---------- */
+function poly(pts) { ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]); for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]); ctx.closePath(); }
+function seg(a, b) { ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); }
+function outlinedText(txt, x, y, color) {
+  ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.65)'; ctx.lineJoin = 'round';
+  ctx.strokeText(txt, x, y); ctx.fillStyle = color; ctx.fillText(txt, x, y);
+}
+function pill(x, y, text, color) {
+  ctx.font = '650 13px system-ui, -apple-system, sans-serif';
+  const w = ctx.measureText(text).width + 16, h = 24;
+  const bx = clamp(x - w / 2, 4, viewW - w - 4), by = clamp(y - h / 2, 4, viewH - h - 4);
+  ctx.fillStyle = 'rgba(7,9,15,.85)'; ctx.strokeStyle = color; ctx.lineWidth = 1.5;
+  ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(bx, by, w, h, 12); else ctx.rect(bx, by, w, h);
+  ctx.fill(); ctx.stroke();
+  ctx.fillStyle = color; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(text, bx + w / 2, by + h / 2 + 0.5);
+}
+
+function drawGrid(c) {
+  const n = NOTES.length, op = S.gridOpacity, cont = isContinuous(), keyboard = cont || S.scale === 'cromatica';
+  ctx.save();
+  if (fcal) ctx.globalAlpha = 0.35;
+  poly([P(0, 0), P(1, 0), P(1, 1), P(0, 1)]);
+  ctx.fillStyle = `rgba(10,14,28,${op * 0.9})`;
+  ctx.fill();
+  // caselle: tonica evidenziata, "tasti neri" più scuri, casella attiva accesa
+  for (let i = 0; i < n; i++) {
+    const midi = S.baseMidi + NOTES[i], pc = ((midi % 12) + 12) % 12;
+    let fill = null;
+    if (NOTES[i] % 12 === 0) fill = `rgba(94,231,255,${op * 0.32})`;
+    else if (keyboard && BLACK.has(pc)) fill = `rgba(0,0,0,${op * 0.75})`;
+    if (i === c.cell && c.freq) fill = c.gate ? 'rgba(94,231,255,.45)' : 'rgba(94,231,255,.16)';
+    if (fill) { poly([P(i / n, 0), P((i + 1) / n, 0), P((i + 1) / n, 1), P(i / n, 1)]); ctx.fillStyle = fill; ctx.fill(); }
+  }
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = `rgba(255,255,255,${0.22 + op * 0.45})`;
+  for (let i = 1; i < n; i++) seg(P(i / n, 0), P(i / n, 1));
+  // livelli di volume
+  ctx.setLineDash([4, 6]);
+  ctx.strokeStyle = `rgba(255,184,77,${0.35 + op * 0.45})`;
+  for (const v of [0.25, 0.5, 0.75]) seg(P(0, v), P(1, v));
+  ctx.setLineDash([]);
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = 'rgba(255,255,255,.85)';
+  poly([P(0, 0), P(1, 0), P(1, 1), P(0, 1)]);
+  ctx.stroke();
+  // nomi delle note
+  ctx.textBaseline = 'middle';
+  for (let i = 0; i < n; i++) {
+    const a = P(i / n, 1), b = P((i + 1) / n, 1);
+    const cw = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const midi = S.baseMidi + NOTES[i], pc = ((midi % 12) + 12) % 12, tonic = NOTES[i] % 12 === 0;
+    const color = i === c.cell && c.gate ? '#ffffff' : (tonic ? COL_PITCH : 'rgba(255,255,255,.9)');
+    const fs = clamp(cw * 0.42, 9, 15);
+    ctx.font = `${tonic ? 750 : 550} ${fs}px system-ui, -apple-system, sans-serif`;
+    let txt = tonic ? noteName(midi) : noteName(midi, false);
+    if (ctx.measureText(txt).width > cw * 0.95 && tonic) txt = noteName(midi, false);
+    const [x, y] = P((i + 0.5) / n, 0.93);
+    if (ctx.measureText(txt).width <= cw * 0.95) {
+      ctx.textAlign = 'center';
+      outlinedText(txt, x, y, color);
+    } else if (cw >= 9 && !(keyboard && BLACK.has(pc))) {   // caselle strette: testo in verticale
+      const rs = Math.min(13, cw * 0.85);
+      ctx.font = `${tonic ? 750 : 550} ${rs}px system-ui, -apple-system, sans-serif`;
+      ctx.save(); ctx.translate(x, y + 4); ctx.rotate(-Math.PI / 2); ctx.textAlign = 'left';
+      outlinedText(tonic ? noteName(midi) : noteName(midi, false), 0, 0, color);
+      ctx.restore();
+    }
+  }
+  ctx.font = '600 11px system-ui, -apple-system, sans-serif';
+  ctx.textAlign = 'left';
+  const t1 = P(0.012, 0.045), t2 = P(0.012, 0.5);
+  outlinedText('▲ vol max', t1[0] + 3, t1[1], COL_VOL);
+  outlinedText('50%', t2[0] + 3, t2[1] - 8, COL_VOL);
+  ctx.restore();
+}
+
+function drawCursor(pos, color, label, dim) {
+  const [x, y] = toScreen(pos.x, pos.y);
+  ctx.save();
+  ctx.globalAlpha = dim ? 0.5 : 1;
+  ctx.lineWidth = 3; ctx.strokeStyle = color;
+  ctx.beginPath(); ctx.arc(x, y, 20, 0, Math.PI * 2); ctx.stroke();
+  ctx.lineWidth = 6; ctx.strokeStyle = 'rgba(0,0,0,.35)';
+  ctx.beginPath(); ctx.arc(x, y, 24.5, 0, Math.PI * 2); ctx.stroke();
+  ctx.fillStyle = color; ctx.beginPath(); ctx.arc(x, y, 5, 0, Math.PI * 2); ctx.fill();
+  if (label) pill(x, y < 70 ? y + 46 : y - 46, label, color);
+  ctx.restore();
+}
+function drawGuides(c) {
+  ctx.save();
+  ctx.lineWidth = 2;
+  if (!c.gate) ctx.setLineDash([5, 6]);
+  if (c.u !== null) { const u = clamp(c.u, 0, 1); ctx.strokeStyle = 'rgba(94,231,255,.85)'; seg(P(u, 0), P(u, 1)); }
+  if (c.v !== null) { const v = clamp(c.v, 0, 1); ctx.strokeStyle = 'rgba(255,184,77,.85)'; seg(P(0, v), P(1, v)); }
+  ctx.restore();
+}
+function drawCursors(c) {
+  if (Hm) drawGuides(c);
+  const out = S.muteOutside && c.u !== null && !c.inside;
+  const note = out ? 'fuori area' : (c.freq ? noteName(Math.round(c.midi)) : '');
+  if (S.mode === 'one') {
+    if (roles.one.pos) drawCursor(roles.one.pos, COL_PITCH, out ? note : (note ? `${note} · ${Math.round(c.vol * 100)}%` : ''), !c.gate);
+  } else {
+    if (roles.vol.pos) drawCursor(roles.vol.pos, COL_VOL, `VOL ${Math.round(c.vol * 100)}%`, !c.gate);
+    if (roles.pit.pos) drawCursor(roles.pit.pos, COL_PITCH, note, !c.gate);
+  }
+}
+function drawSkeletons(now) {
+  if (now - handsTime > 300) return;
+  ctx.save();
+  ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(255,255,255,.55)'; ctx.fillStyle = 'rgba(255,255,255,.85)';
+  for (const h of hands) {
+    const pts = h.lm.map(p => toScreen(mirrored ? 1 - p.x : p.x, p.y));
+    ctx.beginPath();
+    for (const [a, b] of HAND_CONNECTIONS) { ctx.moveTo(pts[a][0], pts[a][1]); ctx.lineTo(pts[b][0], pts[b][1]); }
+    ctx.stroke();
+    for (const p of pts) { ctx.beginPath(); ctx.arc(p[0], p[1], 2.5, 0, Math.PI * 2); ctx.fill(); }
+  }
+  ctx.restore();
+}
+function drawHandles() {
+  const pts = S.corners.map(([x, y]) => toScreen(x, y));
+  const cx = pts.reduce((s, p) => s + p[0], 0) / 4, cy = pts.reduce((s, p) => s + p[1], 0) / 4;
+  ctx.save();
+  if (drag && drag.type === 'corner') {   // mirino a tutto schermo per allineare l'angolo al disegno
+    const p = pts[drag.i];
+    ctx.strokeStyle = 'rgba(94,231,255,.7)'; ctx.lineWidth = 1; ctx.setLineDash([6, 6]);
+    seg([0, p[1]], [viewW, p[1]]); seg([p[0], 0], [p[0], viewH]);
+    ctx.setLineDash([]);
+  }
+  // maniglia centrale (sposta tutto)
+  ctx.fillStyle = 'rgba(255,255,255,.16)'; ctx.strokeStyle = 'rgba(255,255,255,.8)'; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.arc(cx, cy, 20, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#fff'; ctx.font = '600 18px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText('✥', cx, cy + 1);
+  pts.forEach((p, i) => {
+    const active = drag && drag.type === 'corner' && drag.i === i;
+    ctx.beginPath(); ctx.arc(p[0], p[1], active ? 10 : 15, 0, Math.PI * 2);
+    ctx.fillStyle = active ? 'rgba(94,231,255,.35)' : 'rgba(255,255,255,.92)'; ctx.fill();
+    ctx.lineWidth = 2.5; ctx.strokeStyle = COL_PITCH; ctx.stroke();
+    if (!active) { ctx.fillStyle = '#04121a'; ctx.font = '750 13px system-ui, sans-serif'; ctx.fillText(String(i + 1), p[0], p[1] + 0.5); }
+    const dx = p[0] - cx, dy = p[1] - cy, d = Math.hypot(dx, dy) || 1;
+    ctx.font = '600 11px system-ui, sans-serif';
+    const tw = ctx.measureText(CORNER_TAGS[i]).width;
+    const tx = clamp(p[0] + dx / d * 34, tw / 2 + 4, viewW - tw / 2 - 4), ty = clamp(p[1] + dy / d * 30, 10, viewH - 10);
+    outlinedText(CORNER_TAGS[i], tx, ty, '#fff');
+  });
+  ctx.restore();
+}
+function drawFingerCal(now) {
+  const pts = fcal.pts.map(p => toScreen(p.x, p.y));
+  ctx.save();
+  if (pts.length > 1) {
+    ctx.strokeStyle = 'rgba(94,231,255,.8)'; ctx.lineWidth = 2; ctx.setLineDash([6, 6]);
+    ctx.beginPath(); pts.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]))); ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  pts.forEach((p, i) => {
+    ctx.fillStyle = COL_PITCH; ctx.beginPath(); ctx.arc(p[0], p[1], 12, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#04121a'; ctx.font = '750 12px system-ui, sans-serif'; ctx.fillText(String(i + 1), p[0], p[1] + 0.5);
+  });
+  if (fcal.cur && now - handsTime < 300) {
+    const [x, y] = toScreen(fcal.cur.x, fcal.cur.y);
+    const prog = fcal.anchor ? clamp((now - fcal.t0) / DWELL_MS, 0, 1) : 0;
+    ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(255,255,255,.3)';
+    ctx.beginPath(); ctx.arc(x, y, 26, 0, Math.PI * 2); ctx.stroke();
+    if (prog > 0) {
+      ctx.strokeStyle = COL_PITCH;
+      ctx.beginPath(); ctx.arc(x, y, 26, -Math.PI / 2, -Math.PI / 2 + prog * Math.PI * 2); ctx.stroke();
+    }
+    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(x, y, 4, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.restore();
+}
+function draw(c, now) {
+  ctx.clearRect(0, 0, viewW, viewH);
+  if (!L) return;
+  if (Hm) drawGrid(c);
+  if (S.skeleton) drawSkeletons(now);
+  if (fcal) drawFingerCal(now);
+  else drawCursors(c);
+  if (calibrating && S.corners) drawHandles();
+}
+
+/* ---------- HUD ---------- */
+const hudCache = {};
+function setText(id, txt) { if (hudCache[id] !== txt) { hudCache[id] = txt; $(id).textContent = txt; } }
+let fps = 0;
+function refreshStatus() {
+  const el = $('status');
+  let txt = '', err = false;
+  if (switching) txt = 'Passo alla CPU…';
+  else if (modelState === 'loading') txt = 'Carico il tracciamento delle mani…';
+  else if (modelState === 'error') { txt = 'MediaPipe non si è caricato: controlla la connessione e ricarica la pagina'; err = true; }
+  else if (modelState === 'ready' && camOn) txt = `${delegate} · ${fps} fps`;
+  el.textContent = txt;
+  el.classList.toggle('err', err);
+}
+function updateHud(c) {
+  let name = '—', sub = A.on ? '' : 'audio spento';
+  if (c.freq) {
+    const m = Math.round(c.midi);
+    name = noteName(m);
+    sub = `${c.freq.toFixed(1)} Hz`;
+    if (isContinuous()) { const cents = Math.round((c.midi - m) * 100); sub += ` · ${cents > 0 ? '+' : ''}${cents} cent`; }
+    if (!A.on) sub += ' · audio spento';
+  }
+  setText('noteName', name);
+  setText('noteSub', sub);
+  const scale = (c.gate && volCurve(c.vol) > 0 ? c.vol : 0).toFixed(3);
+  if (hudCache.vol !== scale) { hudCache.vol = scale; $('volBar').style.transform = `scaleX(${scale})`; }
+  const live = c.gate && A.on;
+  if (hudCache.live !== live) { hudCache.live = live; $('readout').classList.toggle('live', live); }
+  const one = S.mode === 'one';
+  $('chipVol').classList.toggle('on', !one && !!roles.vol.pos);
+  $('chipPit').classList.toggle('on', one ? !!roles.one.pos : !!roles.pit.pos);
+}
+
+/* ---------- Ciclo principale ---------- */
+let lastVT = -1, lastDetect = 0, lastTs = 0, fpsN = 0, fpsT = 0, detectErrors = 0;
+function frame(now) {
+  requestAnimationFrame(frame);
+  L = layout();
+  if (camOn && L && !S.corners) resetCorners();
+  if (landmarker && camOn && video.readyState >= 2 && (video.currentTime !== lastVT || now - lastDetect > 120)) {
+    lastVT = video.currentTime; lastDetect = now;
+    const ts = Math.max(now, lastTs + 1); lastTs = ts;
+    try {
+      const res = landmarker.detectForVideo(video, ts);
+      onResult(res, now);
+      fpsN++; detectErrors = 0;
+    } catch (e) {
+      if (++detectErrors === 1) console.warn(e);
+      if (detectErrors > 5 && delegate === 'GPU') fallbackToCPU();
+    }
+  }
+  if (now - fpsT > 1000) { fps = Math.round(fpsN * 1000 / (now - fpsT)); fpsN = 0; fpsT = now; refreshStatus(); }
+  expireRoles(now);
+  const c = computeControl();
+  updateAudio(c, now);
+  updateHud(c);
+  draw(c, now);
+}
+
+/* ---------- Interfaccia ---------- */
+let toastTimer = 0;
+function toast(msg) {
+  const t = $('toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 2200);
+}
+function fillSelect(el, entries) {
+  el.innerHTML = '';
+  for (const [v, txt] of entries) { const o = document.createElement('option'); o.value = String(v); o.textContent = txt; el.appendChild(o); }
+}
+function fillBaseNotes() {
+  const arr = [];
+  for (let m = 36; m <= 72; m++) arr.push([m, `${noteName(m)}  ·  ${midiToFreq(m).toFixed(0)} Hz`]);
+  fillSelect($('baseMidi'), arr);
+  $('baseMidi').value = String(S.baseMidi);
+}
+function refreshNoteInfo() {
+  rebuildNotes();
+  const first = noteName(S.baseMidi + NOTES[0]), last = noteName(S.baseMidi + NOTES[NOTES.length - 1]);
+  $('noteCount').textContent = isContinuous()
+    ? `La griglia ha ${NOTES.length} caselle, una per semitono, da ${first} a ${last}: la nota è intonata al centro di ogni casella e tra una casella e l'altra il suono scorre senza scatti.`
+    : `La griglia ha ${NOTES.length} caselle (una per nota della scala), da ${first} a ${last}. Se vuoi, disegna lo stesso numero di caselle sul foglio.`;
+  $('snapField').hidden = !isContinuous();
+}
+function syncMode() {
+  document.querySelectorAll('#modeSeg button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === S.mode)));
+  $('modeHint').textContent = MODE_HINT[S.mode];
+  $('chipVol').hidden = S.mode === 'one';
+  $('chipPit').textContent = S.mode === 'one' ? 'DITO' : 'NOTA';
+  $('swapRow').hidden = S.mode === 'one';
+}
+const FMT = {
+  snap: v => `${Math.round(v * 100)}%`,
+  glide: v => (v ? `${v} ms` : 'nessuno'),
+  vibrato: v => (v ? `±${v} cent` : 'spento'),
+  master: v => `${Math.round(v * 100)}%`,
+  smoothing: v => `${Math.round(v * 100)}%`,
+  gridOpacity: v => `${Math.round(v * 100)}%`,
+};
+function bind(key, { num = false, onChange = null } = {}) {
+  const el = $(key);
+  const isCheck = el.type === 'checkbox';
+  const sync = () => {
+    if (isCheck) el.checked = !!S[key]; else el.value = String(S[key]);
+    const out = $(key + 'Out'); if (out && FMT[key]) out.textContent = FMT[key](S[key]);
+  };
+  sync();
+  el.addEventListener(el.type === 'range' ? 'input' : 'change', () => {
+    S[key] = isCheck ? el.checked : (num ? parseFloat(el.value) : el.value);
+    sync(); save();
+    if (onChange) onChange();
+  });
+}
+
+function setupUI() {
+  fillSelect($('scale'), Object.entries(SCALES).map(([k, s]) => [k, s.label]));
+  fillSelect($('wave'), Object.entries(WAVES));
+  fillBaseNotes();
+  bind('scale', { onChange: refreshNoteInfo });
+  bind('snap', { num: true });
+  bind('baseMidi', { num: true, onChange: refreshNoteInfo });
+  bind('octaves', { num: true, onChange: refreshNoteInfo });
+  bind('wave', { onChange: applyWave });
+  bind('glide', { num: true });
+  bind('vibrato', { num: true, onChange: () => A.ctx && setParam(A.lfoGain.gain, S.vibrato, 0.05) });
+  bind('master', { num: true, onChange: () => A.ctx && setParam(A.master.gain, S.master, 0.03) });
+  bind('facing', { onChange: () => { if (camOn) startCamera().catch(e => toast(cameraErrorText(e))); } });
+  bind('fit', { onChange: applyVideoStyle });
+  bind('smoothing', { num: true });
+  bind('swap', { onChange: resetRoles });
+  bind('muteOutside');
+  bind('skeleton');
+  bind('gridOpacity', { num: true });
+  bind('noteNames', { onChange: () => { fillBaseNotes(); refreshNoteInfo(); } });
+  document.querySelectorAll('#modeSeg button').forEach(b => b.addEventListener('click', () => {
+    S.mode = b.dataset.v; save(); resetRoles(); syncMode();
+  }));
+  syncMode();
+  refreshNoteInfo();
+
+  $('audioBtn').addEventListener('click', toggleAudio);
+  $('calBtn').addEventListener('click', () => setCalibrating(!calibrating));
+  $('calDone').addEventListener('click', () => { setCalibrating(false); toast('Calibrazione salvata'); });
+  $('calReset').addEventListener('click', () => { resetCorners(); toast('Griglia reimpostata'); });
+  $('calRotate').addEventListener('click', () => {
+    const c = S.corners; if (!c) return;
+    S.corners = [c[3], c[0], c[1], c[2]]; updateHomography(); save(); toast('Assi ruotati di 90°');
+  });
+  $('calMirror').addEventListener('click', () => {
+    const c = S.corners; if (!c) return;
+    S.corners = [c[1], c[0], c[3], c[2]]; updateHomography(); save(); toast('Note invertite: grave e acuto scambiati');
+  });
+  $('calFinger').addEventListener('click', () => {
+    if (modelState !== 'ready') { toast('Aspetta che il tracciamento sia pronto'); return; }
+    startFingerCal();
+  });
+  $('fingerCancel').addEventListener('click', () => endFingerCal(false));
+
+  const openSheet = (open) => { $('sheet').hidden = !open; $('scrim').hidden = !open; };
+  $('settingsBtn').addEventListener('click', () => openSheet($('sheet').hidden));
+  $('sheetClose').addEventListener('click', () => openSheet(false));
+  $('scrim').addEventListener('click', () => openSheet(false));
+
+  const root = document.documentElement;
+  if (root.requestFullscreen) {
+    $('fsBtn').hidden = false;
+    $('fsBtn').addEventListener('click', () => {
+      if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+      else root.requestFullscreen().catch(() => {});
+    });
+  }
+
+  window.addEventListener('keydown', (e) => {
+    if (e.target && /^(SELECT|INPUT|TEXTAREA)$/.test(e.target.tagName)) return;
+    if (!camOn) return;
+    if (e.code === 'Space') { e.preventDefault(); toggleAudio(); }
+    else if (e.key === 'c' || e.key === 'C') setCalibrating(!calibrating);
+    else if (e.key === 'Escape') { if (fcal) endFingerCal(false); else if (calibrating) setCalibrating(false); openSheet(false); }
+  });
+
+  $('startBtn').addEventListener('click', async () => {
+    const msg = $('startMsg'), btn = $('startBtn');
+    msg.classList.remove('err');
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      msg.classList.add('err');
+      msg.textContent = window.isSecureContext
+        ? 'Questo browser non dà accesso alla fotocamera.'
+        : 'La fotocamera funziona solo se la pagina è aperta da un indirizzo https:// (o da localhost).';
+      return;
+    }
+    btn.disabled = true;
+    msg.textContent = 'Chiedo il permesso per la fotocamera…';
+    try { await startCamera(); }
+    catch (e) { btn.disabled = false; msg.classList.add('err'); msg.textContent = cameraErrorText(e); return; }
+    $('start').hidden = true;
+    $('toolbar').hidden = false;
+    keepAwake();
+    if (modelState === 'idle' || modelState === 'error') loadModel();
+    refreshStatus();
+  });
+}
+
+updateHomography();
+setupUI();
+syncAudioBtn();
+loadModel();                 // il modello si scarica mentre l'utente legge la schermata iniziale
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
